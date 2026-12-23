@@ -1,0 +1,28 @@
+{
+  "timezone": "Asia/Hong_Kong",
+  "window": {
+    "x": 100,
+    "y": 100,
+    "width": 1500,
+    "height": 1000,
+    "restore": true
+  },
+  "min_lead_seconds": 120,
+  "watch_interval_seconds": 60,
+  "state_file": "state.test.json",
+  "log_dir": "logs-test",
+  "jobs": [
+    {
+      "name": "TEST 群組測試",
+      "chat": "TEST",
+      "chat_type": "群組",
+      "schedule": {
+        "times": [
+          "12:00"
+        ]
+      },
+      "max_pending": 2,
+      "message": "telegram-scheduler 測試訊息（可刪除）\n這是由圖形介面建立的 TEST 群組排程。"
+    }
+  ]
+}

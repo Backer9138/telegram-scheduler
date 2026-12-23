@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+*.tmp
+
+# Local runtime data / personal configuration (never commit these)
+config.json
+state.json
+state.test.json
+ui_prefs.json
+logs/
+logs-test/
+.smoke/
+.inspect-logs/
+fail_*.png
+*.zip
+
+# Keep generic examples and test configuration
+!config.example.json
+!config.test.json

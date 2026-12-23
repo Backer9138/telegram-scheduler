@@ -1,0 +1,63 @@
+{
+  "timezone": "Asia/Hong_Kong",
+  "window": {
+    "x": 100,
+    "y": 100,
+    "width": 1500,
+    "height": 1000,
+    "restore": true
+  },
+  "min_lead_seconds": 120,
+  "watch_interval_seconds": 300,
+  "state_file": "state.json",
+  "log_dir": "logs",
+  "jobs": [
+    {
+      "name": "每日雙時段公告",
+      "chat": "請改成你的群組名稱",
+      "chat_type": "群組",
+      "message_file": "messages/rules-example.txt",
+      "schedule": {
+        "times": ["00:00", "12:00"]
+      },
+      "max_pending": 100
+    },
+    {
+      "name": "工作日提醒",
+      "chat": "請改成另一個群組名稱",
+      "chat_type": "群組",
+      "message": "記得在 15 分鐘內說句話，不然會被移出群組～",
+      "schedule": {
+        "times": ["09:00"],
+        "weekdays": ["mon", "tue", "wed", "thu", "fri"],
+        "start_date": "2026-12-21",
+        "end_date": "2027-12-31"
+      },
+      "max_pending": 50
+    },
+    {
+      "name": "工作時段每半小時",
+      "chat": "請改成頻道或帳號名稱",
+      "chat_type": "頻道",
+      "message": "整點與半點提醒",
+      "schedule": {
+        "interval": {
+          "every_minutes": 30,
+          "active_start": "09:00",
+          "active_end": "18:00"
+        }
+      },
+      "max_pending": 100
+    },
+    {
+      "name": "一次性公告",
+      "chat": "請改成你的群組名稱",
+      "chat_type": "any",
+      "message": "新年快樂！",
+      "schedule": {
+        "at": "2027-01-01 09:00"
+      },
+      "max_pending": 10
+    }
+  ]
+}
