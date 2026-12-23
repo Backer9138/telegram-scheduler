@@ -1,5 +1,7 @@
 # telegram-scheduler
 
+> ▶ **開始使用：直接開啟 `tg_sched_gui.bat` 即可啟動圖形介面程式。**（需先安裝 Python 3.10+ 與 Pillow，詳見下方說明。）
+
 語言：[繁體中文](README.md) | [简体中文](README.zh-CN.md) | [English](README.en.md)
 
 一個運行於 Windows 的 Telegram Desktop 排程訊息管理工具：透過圖形介面或命令列，替任意群組／頻道／對話建立 **Telegram 原生排程訊息**，並依自訂的重複規則自動補排。

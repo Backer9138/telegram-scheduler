@@ -1,5 +1,7 @@
 # telegram-scheduler
 
+> ▶ **Getting started: open `tg_sched_gui.bat` to launch the GUI program.** (Requires Python 3.10+ and Pillow; see below.)
+
 Language: [繁體中文](README.md) | [简体中文](README.zh-CN.md) | [English](README.en.md)
 
 A Windows desktop utility for managing Telegram Desktop scheduled messages: create **native Telegram scheduled messages** for any group, channel, or chat through a GUI or CLI, and automatically top up the schedule according to your own recurring rules.
