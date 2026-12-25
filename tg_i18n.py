@@ -67,9 +67,21 @@ _T: dict[str, tuple[str, str]] = {
     "Telegram 排程訊息管理": ("Telegram 排程消息管理", "Telegram Scheduled Messages"),
     "編輯設定 → 預覽 → 立即建立排程／開始自動排程；實際發送由 Telegram 伺服器依原生排程執行": (
         "编辑配置 → 预览 → 立即创建排程／开始自动排程；实际发送由 Telegram 服务器按原生排程执行",
-        "Edit settings → Preview → Create schedules / Start auto-schedule; Telegram servers send via native schedules",
+        "Edit settings → Preview → Create / Auto-schedule; sent by Telegram servers",
     ),
     "語言": ("语言", "Language"),
+    "淺色": ("浅色", "Light"),
+    "深色": ("深色", "Dark"),
+    "字體大小": ("字体大小", "Font size"),
+    "剪切": ("剪切", "Cut"),
+    "複製文字": ("复制文字", "Copy"),
+    "貼上": ("粘贴", "Paste"),
+    "全選": ("全选", "Select all"),
+    "程式錯誤": ("程序错误", "Application error"),
+    "發生未預期的錯誤，詳細資訊已寫入 logs/gui_error.log。": (
+        "发生了未预期的错误，详细信息已写入 logs/gui_error.log。",
+        "An unexpected error occurred. Details were written to logs/gui_error.log.",
+    ),
     "設定檔": ("配置文件", "Config file"),
     "瀏覽…": ("浏览…", "Browse…"),
     "載入": ("加载", "Load"),
@@ -224,6 +236,19 @@ _T: dict[str, tuple[str, str]] = {
     "刪除工作": ("删除任务", "Delete job"),
     "至少需要保留一個工作。": ("至少需要保留一个任务。", "At least one job is required."),
     "確定要刪除工作「{name}」？": ("确定要删除任务“{name}”？", "Delete job “{name}”?"),
+    "確定要刪除選取的 {count} 個工作？": (
+        "确定要删除选中的 {count} 个任务？",
+        "Delete the {count} selected jobs?",
+    ),
+    "按住 Ctrl 或 Shift 可同時選取多個工作，再按刪除。": (
+        "按住 Ctrl 或 Shift 可同时选择多个任务，再按删除。",
+        "Hold Ctrl or Shift to select multiple jobs, then click Delete.",
+    ),
+    "刪除選取（{count}）": ("删除所选（{count}）", "Delete selected ({count})"),
+    "已刪除 {count} 個工作：{names}": (
+        "已删除 {count} 个任务：{names}",
+        "Deleted {count} jobs: {names}",
+    ),
     "已刪除工作（尚未儲存）": ("已删除任务（尚未保存）", "Job deleted (not saved)"),
     "工作已移到第 {index} 位": ("任务已移到第 {index} 位", "Job moved to position {index}"),
     "[無法讀取檔案：{exc}]": ("[无法读取文件：{exc}]", "[Cannot read file: {exc}]"),
@@ -392,6 +417,109 @@ _T: dict[str, tuple[str, str]] = {
     "五": ("五", "Fri"),
     "六": ("六", "Sat"),
     "日": ("日", "Sun"),
+    # Clear history / mouse pause
+    "清除歷史記錄": ("清除历史记录", "Clear history"),
+    "歷史記錄已清除（執行日誌、日誌檔與已建立排程紀錄）": (
+        "历史记录已清除（运行日志、日志文件与已建立排程记录）",
+        "History cleared (activity log, log files, and scheduled-message records).",
+    ),
+    "歷史記錄已清除。": (
+        "历史记录已清除。",
+        "History has been cleared.",
+    ),
+    "已清除歷史記錄": ("已清除历史记录", "History cleared"),
+    "清除歷史記錄失敗": ("清除历史记录失败", "Failed to clear history"),
+    "清除歷史記錄時發生錯誤：{error}": (
+        "清除历史记录时发生错误：{error}",
+        "Failed to clear history: {error}",
+    ),
+    "這會清除本程式的執行日誌、logs 目錄中的 *.log 檔案，並重置已建立排程紀錄（state.json）。\n\n已建立在 Telegram 的排程訊息不會被刪除，但本工具會忘記這些紀錄，下次執行可能重複建立相同時段。\n\n確定要清除嗎？": (
+        "这会清除本程序的运行日志、logs 目录中的 *.log 文件，并重置已建立排程记录（state.json）。\n\n已在 Telegram 建立的排程消息不会被删除，但本工具会忘记这些记录，下次运行可能重复建立相同时段。\n\n确定要清除吗？",
+        "This clears the activity log, deletes *.log files in the logs folder, and resets the scheduled-message records (state.json).\n\nScheduled messages already created in Telegram are not deleted, but this tool will forget those records and may create duplicates next time.\n\nClear history?",
+    ),
+    "已暫停自動化：滑鼠位於程式視窗，移開滑鼠後自動繼續": (
+        "已暂停自动化：鼠标位于程序窗口，移开鼠标后自动继续",
+        "Automation paused: the mouse is over the app window. Move it away to resume.",
+    ),
+    "已暫停自動化：滑鼠位於程式視窗": (
+        "已暂停自动化：鼠标位于程序窗口",
+        "Automation paused: mouse over app window",
+    ),
+    "已暫停（滑鼠位於程式視窗）": (
+        "已暂停（鼠标位于程序窗口）",
+        "Paused (mouse over window)",
+    ),
+    "滑鼠已移開，繼續自動化": (
+        "鼠标已移开，继续自动化",
+        "Mouse left the window; automation resumed.",
+    ),
+    "已繼續自動化": ("已继续自动化", "Automation resumed"),
+    "滑鼠已停止移動 5 秒，開始自動化": (
+        "鼠标停止移动 5 秒，开始自动化",
+        "Mouse idle for 5 seconds; automation started.",
+    ),
+    "滑鼠已停止移動 5 秒，繼續自動化": (
+        "鼠标停止移动 5 秒，继续自动化",
+        "Mouse idle for 5 seconds; automation resumed.",
+    ),
+    "偵測到滑鼠移動，已暫停自動化；停止移動 5 秒後自動繼續": (
+        "检测到鼠标移动，已暂停自动化；停止移动 5 秒后自动继续",
+        "Mouse movement detected; automation paused. It will resume after 5 seconds without movement.",
+    ),
+    "已暫停自動化：滑鼠移動中，停止移動 5 秒後自動繼續": (
+        "已暂停自动化：鼠标移动中，停止移动 5 秒后自动继续",
+        "Automation paused: mouse moving. Resumes after 5 seconds without movement.",
+    ),
+    "已暫停自動化：等待滑鼠停止移動 5 秒後開始": (
+        "已暂停自动化：等待鼠标停止移动 5 秒后开始",
+        "Automation paused: waiting for 5 seconds of mouse inactivity before starting.",
+    ),
+    "等待滑鼠停止移動 5 秒後自動開始": (
+        "等待鼠标停止移动 5 秒后自动开始",
+        "Starting automatically after 5 seconds without mouse movement.",
+    ),
+    "等待滑鼠停止移動 5 秒…": (
+        "等待鼠标停止移动 5 秒…",
+        "Waiting for 5 seconds of mouse inactivity…",
+    ),
+    "Telegram 已連線": ("Telegram 已连接", "Telegram connected"),
+    "Telegram 已偵測": ("Telegram 已检测", "Telegram detected"),
+    "未偵測到 Telegram": ("未检测到 Telegram", "Telegram not detected"),
+    "編輯設定 → 預覽 → 立即建立排程／自動排程": (
+        "编辑配置 → 预览 → 立即创建排程／自动排程",
+        "Edit config → Preview → Create schedules / Auto-schedule",
+    ),
+    "{count} 個任務": ("{count} 个任务", "{count} job(s)"),
+    "基本資料": ("基本资料", "Job details"),
+    "字體大小：目前 {size}（範圍 {min}–{max}，點擊重設為 {default}）": (
+        "字体大小：当前 {size}（范围 {min}–{max}，点击重置为 {default}）",
+        "Font size: current {size} (range {min}–{max}, click to reset to {default})",
+    ),
+    "對話名稱": ("对话名称", "Chat name"),
+    "尚未執行": ("尚未执行", "Not run yet"),
+    "展開": ("展开", "Expand"),
+    "收合": ("收起", "Collapse"),
+    "已刪除工作：{name}": ("已删除任务：{name}", "Job deleted: {name}"),
+    "已新增工作：{name}": ("已添加任务：{name}", "Job added: {name}"),
+    "已複製工作：{name}": ("已复制任务：{name}", "Job duplicated: {name}"),
+    "已暫停：等待滑鼠停止移動 5 秒": (
+        "已暂停：等待鼠标停止移动 5 秒",
+        "Paused: waiting for 5 seconds without mouse movement",
+    ),
+    "待命": ("待命", "Idle"),
+    "放大字體": ("放大字体", "Increase font size"),
+    "縮小字體": ("缩小字体", "Decrease font size"),
+    "新增任務": ("新增任务", "Add job"),
+    "最新：失敗": ("最新：失败", "Latest: Failed"),
+    "最新：完成": ("最新：完成", "Latest: Done"),
+    "未偵測到 Telegram Desktop": ("未检测到 Telegram Desktop", "Telegram Desktop not detected"),
+    "正在編輯": ("正在编辑", "Editing"),
+    "瀏覽文字檔…": ("浏览文本文件…", "Browse text file…"),
+    "自動化中": ("自动化中", "Automating"),
+    "（未選擇檔案；使用「讀取文字檔」模式時必填）": (
+        "（未选择文件；使用“读取文本文件”模式时必填）",
+        "(No file selected; required in Load text file mode)",
+    ),
 }
 
 
@@ -446,9 +574,17 @@ def save_language(path: Path, lang: str) -> None:
     if lang not in LANG_DISPLAY:
         return
     path = Path(path)
+    data: dict[str, Any] = {}
+    try:
+        existing = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(existing, dict):
+            data.update(existing)
+    except Exception:
+        pass
+    data["language"] = lang
     try:
         tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"language": lang}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         os.replace(tmp, path)
     except Exception:
         pass

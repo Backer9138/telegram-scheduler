@@ -12,6 +12,7 @@ import base64
 import ctypes
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -21,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from PIL import ImageGrab
+from tg_paths import resource_dir
 
 
 # ---------------------------------------------------------------------------
@@ -29,6 +31,7 @@ from PIL import ImageGrab
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+AUTO_CURSOR_ENV = "TG_SCHED_AUTO_CURSOR_FILE"
 
 
 class RECT(ctypes.Structure):
@@ -256,8 +259,25 @@ def type_digits(text: str) -> None:
         press_key(VK_DIGITS[ch])
 
 
+def move_cursor(x: int, y: int) -> None:
+    """Move the cursor and, when launched by the GUI, record it as an internal move."""
+    path = os.environ.get(AUTO_CURSOR_ENV)
+    if path:
+        try:
+            # Record before moving: the GUI polls every 100 ms, so writing the
+            # marker first prevents a poll from seeing the move as a user move.
+            Path(path).write_text(f"{int(x)},{int(y)},{time.time():.3f}", encoding="utf-8")
+        except OSError:
+            pass
+    if not user32.SetCursorPos(int(x), int(y)) and path:
+        try:
+            Path(path).unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def click_at(x: int, y: int, *, right: bool = False, hold: float = 0.06, after: float = 0.16) -> None:
-    user32.SetCursorPos(int(x), int(y))
+    move_cursor(x, y)
     time.sleep(0.10)
     if right:
         user32.mouse_event(0x0008, 0, 0, 0, None)
@@ -272,7 +292,7 @@ def click_at(x: int, y: int, *, right: bool = False, hold: float = 0.06, after: 
 
 
 def wheel_at(x: int, y: int, notches: int) -> None:
-    user32.SetCursorPos(int(x), int(y))
+    move_cursor(x, y)
     time.sleep(0.08)
     delta = (int(notches) * 120) & 0xFFFFFFFF
     user32.mouse_event(0x0800, 0, 0, delta, None)
@@ -292,7 +312,13 @@ class UiaBridge:
         if not exe:
             candidate = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
             exe = str(candidate)
-        creationflags = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW
+        process_options: dict[str, Any] = {}
+        if os.name == "nt":
+            startupinfo = subprocess.STARTUPINFO()
+            startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            startupinfo.wShowWindow = subprocess.SW_HIDE
+            process_options["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
+            process_options["startupinfo"] = startupinfo
         self.proc = subprocess.Popen(
             [
                 exe,
@@ -312,7 +338,7 @@ class UiaBridge:
             encoding="utf-8",
             errors="replace",
             bufsize=1,
-            creationflags=creationflags,
+            **process_options,
         )
 
     def request(self, cmd: str) -> dict[str, Any]:
@@ -393,7 +419,7 @@ class TelegramUI:
         self.log = logger
         self.log_dir = Path(log_dir)
         self.log_dir.mkdir(parents=True, exist_ok=True)
-        script_dir = Path(script_dir) if script_dir else Path(__file__).resolve().parent
+        script_dir = Path(script_dir) if script_dir else resource_dir()
         self.bridge_script = script_dir / "tg_uia.ps1"
         if not self.bridge_script.exists():
             raise RuntimeError(f"找不到 UIA 橋接程式：{self.bridge_script}")
@@ -403,6 +429,7 @@ class TelegramUI:
         self.original_rect = get_window_rect(self.hwnd)
         self.original_foreground = user32.GetForegroundWindow()
         self.active_chat: str | None = None
+        self.active_chat_type: str | None = None
         self._closed = False
         self.bridge: UiaBridge | None = None
 
@@ -603,40 +630,90 @@ class TelegramUI:
     def _strip_bidi(text: str) -> str:
         return text.replace("\u200e", "").replace("\u200f", "")
 
+    @staticmethod
+    def _name_has_prefix(name: str, prefix: str) -> bool:
+        if not name.startswith(prefix):
+            return False
+        return len(name) == len(prefix) or name[len(prefix)] in (",", "\n", "\r", "\t")
+
+    @staticmethod
+    def _window_chat_name(title: str) -> str:
+        """Return the chat name from a Telegram Desktop window title."""
+        clean = TelegramUI._strip_bidi(title).strip()
+        clean = re.sub(r"\s*[\u2010-\u2015\u2212-]\s*\(\d+\)\s*$", "", clean)
+        return clean.strip()
+
+    def _search_value(self, snap: dict[str, Any]) -> str:
+        for edit in self._visible_edits(snap):
+            if "搜尋" in edit.get("name", "") and edit.get("value"):
+                return str(edit["value"])
+        return ""
+
+    def _fill_chat_search(self, chat: str) -> None:
+        """Click Telegram's search field, paste the chat name, and verify it."""
+        last_value = ""
+        for _attempt in range(3):
+            snap = self.snapshot()
+            search = self._find_search_edit(snap)
+            if search is None:
+                raise RuntimeError("找不到聊天搜尋框")
+            self.click_rect(search["rect"])
+            time.sleep(0.18)
+            ctrl_key(VK_A)
+            time.sleep(0.06)
+            set_clipboard(chat)
+            time.sleep(0.08)
+            ctrl_key(VK_V)
+            time.sleep(0.65)
+            snap = self.snapshot()
+            last_value = self._search_value(snap)
+            if last_value == chat:
+                return
+            time.sleep(0.35)
+        raise RuntimeError(
+            f"Telegram 聊天搜尋框沒有正確輸入名稱：{chat!r}（目前內容：{last_value!r}）"
+        )
+
+    def _require_active_chat(self) -> None:
+        if not self.active_chat:
+            return
+        title = self.title()
+        if self._window_chat_name(title) != self.active_chat:
+            raise RuntimeError(
+                f"目前 Telegram 開啟的對話不是預期對象：{title!r}（預期 {self.active_chat!r}）"
+            )
+
     def _row_matches(self, name: str, chat: str, chat_type: str) -> bool:
         name = self._strip_bidi(name)
         chat = self._strip_bidi(chat)
         group_types = ("群組", "頻道", "機器人")
         if chat_type in group_types:
-            prefixes = [f"{chat_type}, {chat}, ", f"{chat_type}, {chat}"]
+            prefixes = [f"{chat_type}, {chat}"]
         elif chat_type in ("私聊", "使用者"):
-            prefixes = [f"{chat}, ", chat]
+            prefixes = [chat]
         elif chat == "儲存的訊息" or chat.lower() == "saved messages":
-            prefixes = ["儲存的訊息, ", "Saved Messages, ", "儲存的訊息", "Saved Messages"]
+            prefixes = ["儲存的訊息", "Saved Messages"]
         else:
-            prefixes = [f"{chat}, ", chat]
-            prefixes.extend(f"{t}, {chat}, " for t in group_types)
-        return any(name.startswith(p) for p in prefixes)
+            prefixes = [chat]
+            prefixes.extend(f"{t}, {chat}" for t in group_types)
+        return any(self._name_has_prefix(name, p) for p in prefixes)
 
     def select_chat(self, chat: str, chat_type: str = "any") -> None:
         self.ensure_chat_view()
         title = self.title()
-        if chat in title:
-            self.active_chat = chat
+        # Only skip the search when the exact same chat (+ type) was already
+        # selected by this instance. A substring check like `chat in title`
+        # wrongly matched names such as "TEST 2" or "My TEST group" and never
+        # typed the target name into Telegram's search field.
+        if (
+            self.active_chat == chat
+            and self.active_chat_type == chat_type
+            and self._window_chat_name(title) == chat
+        ):
             return
         self._ensure_window()
-        snap = self.snapshot()
-        search = self._find_search_edit(snap)
-        if search is None:
-            raise RuntimeError("找不到聊天搜尋框")
-        self.click_rect(search["rect"])
-        time.sleep(0.15)
-        ctrl_key(VK_A)
-        time.sleep(0.06)
-        set_clipboard(chat)
-        time.sleep(0.08)
-        ctrl_key(VK_V)
-        time.sleep(1.0)
+        self._fill_chat_search(chat)
+        time.sleep(0.35)
         matches: list[dict[str, Any]] = []
         rows: list[dict[str, Any]] = []
         for _ in range(4):
@@ -655,19 +732,25 @@ class TelegramUI:
         self.click_rect(matches[0]["rect"])
         time.sleep(1.0)
         title = self.title()
-        if chat not in title:
+        if self._window_chat_name(title) != chat:
             time.sleep(0.8)
             title = self.title()
-        if chat not in title:
-            if chat in ("儲存的訊息", "Saved Messages") and ("儲存" in title or "Saved" in title or "Telegram" in title):
+        if self._window_chat_name(title) != chat:
+            saved = chat in ("儲存的訊息", "Saved Messages")
+            if saved and ("儲存" in self._window_chat_name(title) or "Saved" in self._window_chat_name(title)):
                 self.active_chat = chat
+                self.active_chat_type = chat_type
                 return
-            raise RuntimeError(f"選取對話後視窗標題不符：{title!r}（預期包含 {chat!r}）")
+            raise RuntimeError(
+                f"選取對話後視窗標題不符：{title!r}（預期為 {chat!r}）"
+            )
         self.active_chat = chat
+        self.active_chat_type = chat_type
 
     def count_pending(self) -> int:
         self.ensure_chat_view()
         self._ensure_window()
+        self._require_active_chat()
         snap = self.snapshot()
         buttons = self._visible_buttons(snap)
         sched_btn = None
@@ -745,6 +828,7 @@ class TelegramUI:
     def create_scheduled(self, message: str, local_dt: datetime, *, expected_pending: int) -> dict[str, Any]:
         self.ensure_chat_view()
         self._ensure_window()
+        self._require_active_chat()
         snap = self.snapshot()
         edit = self._find_input_edit(snap)
         if edit is None:

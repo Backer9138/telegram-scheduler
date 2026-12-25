@@ -1,0 +1,4 @@
+pillow>=10,<14
+ttkbootstrap>=2.2.9
+PySide6-Essentials>=6.12.1
+tzdata>=2025.1

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 import time
 from datetime import datetime, timezone
@@ -21,16 +22,20 @@ from tg_schedule_core import (
     ConfigError,
     Ledger,
     compute_time_context,
+    expand_occurrences,
     load_config,
     plan_entries,
     preview_occurrences,
     resolve_path,
     schedule_text,
 )
+from tg_paths import app_dir, ensure_default_config, resource_dir
 
 
-SCRIPT_DIR = Path(__file__).resolve().parent
+SCRIPT_DIR = app_dir()
+RESOURCE_DIR = resource_dir()
 LOGGER_NAME = "telegram_scheduler"
+PAUSE_FLAG_ENV = "TG_SCHED_PAUSE_FLAG"
 
 
 def _setup_logging(log_dir: Path) -> logging.Logger:
@@ -67,6 +72,60 @@ def _format_local(dt: datetime) -> str:
     return dt.strftime("%Y-%m-%d %H:%M")
 
 
+def _pause_flag_path() -> Path | None:
+    raw = os.environ.get(PAUSE_FLAG_ENV, "").strip()
+    return Path(raw) if raw else None
+
+
+def _wait_while_paused(logger: logging.Logger | None = None) -> bool:
+    """Block while the GUI asks us to pause (mouse inside the app window)."""
+    flag = _pause_flag_path()
+    if flag is None or not flag.exists():
+        return False
+    if logger is not None:
+        logger.info("已暫停：滑鼠位於程式視窗，移開後自動繼續")
+    try:
+        while flag.exists():
+            time.sleep(0.2)
+    except KeyboardInterrupt:
+        raise
+    if logger is not None:
+        logger.info("滑鼠已移開，繼續執行")
+    return True
+
+
+def job_skip_reason(
+    job: dict[str, Any],
+    ledger: Ledger,
+    *,
+    now_local: datetime,
+    start_from_occ: datetime,
+    to_local,
+    force: bool = False,
+) -> str | None:
+    """Return a human-readable reason why a job cannot produce any entries."""
+    pending_job = 0 if force else ledger.count_future_by_job(
+        job["chat"], job["name"], now_local
+    )
+    allowance = int(job["max_pending"]) - pending_job
+    if allowance <= 0:
+        return (
+            f"已達此工作的上限（已記錄 {pending_job}／上限 {job['max_pending']} 則）"
+        )
+    has_future_slot = False
+    for occ in expand_occurrences(job["schedule"], start_from_occ):
+        local_dt = to_local(occ)
+        if local_dt <= now_local:
+            continue
+        has_future_slot = True
+        key = Ledger.entry_key(job["chat"], local_dt, job["message_sha256"])
+        if force or not ledger.is_scheduled(key):
+            return None
+    if not has_future_slot:
+        return "排程規則沒有未來的時段（例如一次性時間已過）"
+    return "所有未來時段都已記錄，沒有需要補排的項目"
+
+
 def run_cycle(cfg: dict[str, Any], *, force: bool = False) -> int:
     """One planning + scheduling pass. Returns 0 on success, 1 on GUI failure."""
     base_dir: Path = cfg["_base_dir"]
@@ -75,6 +134,7 @@ def run_cycle(cfg: dict[str, Any], *, force: bool = False) -> int:
     ui = None
     exit_code = 0
     try:
+        _wait_while_paused(logger)
         ledger = Ledger(resolve_path(base_dir, cfg["state_file"])).load()
         ctx = compute_time_context(cfg)
         now_local = ctx["now_local"]
@@ -85,88 +145,126 @@ def run_cycle(cfg: dict[str, Any], *, force: bool = False) -> int:
             cfg["min_lead_seconds"],
             cfg["timezone"] or "（系統時區）",
         )
+        active_jobs: list[dict[str, Any]] = []
+        for job in cfg["jobs"]:
+            reason = job_skip_reason(
+                job,
+                ledger,
+                now_local=now_local,
+                start_from_occ=ctx["start_from_occ"],
+                to_local=ctx["to_local"],
+                force=force,
+            )
+            if reason:
+                logger.info("工作「%s」：%s，已跳過", job["name"], reason)
+            else:
+                active_jobs.append(job)
+        if not active_jobs:
+            logger.info("目前沒有可執行的排程工作。")
+            return 0
 
         from tg_ui import TelegramUI  # imported lazily so dry-run/status work on non-GUI machines
 
-        ui = TelegramUI(cfg["window"], logger, log_dir, script_dir=SCRIPT_DIR)
+        ui = TelegramUI(cfg["window"], logger, log_dir, script_dir=RESOURCE_DIR)
         try:
             window_title = ui.title()
             logger.info("已連接 Telegram 視窗：%s", window_title.replace("\u200e", ""))
         except Exception:
             pass
 
-        # One exact Telegram pending count per chat (global limit is 100 per chat).
-        seen_chats: list[tuple[str, str]] = []
-        for job in cfg["jobs"]:
-            key = (job["chat"], job["chat_type"])
-            if key not in seen_chats:
-                seen_chats.append(key)
-        pending_by_chat: dict[str, int] = {}
-        for chat, chat_type in seen_chats:
+        # Process one chat at a time: count its pending schedules, then immediately
+        # create the planned entries for that chat before moving to the next chat.
+        # This avoids entering chat A for counting, switching to chat B for counting,
+        # and only afterwards returning to chat A to create (which looked like the
+        # first job was skipped). Multiple jobs targeting the same chat are planned
+        # together so they still share the chat's 100-schedule capacity.
+        groups: list[tuple[str, str, list[dict[str, Any]]]] = []
+        for job in active_jobs:
+            for g_chat, g_type, g_jobs in groups:
+                if g_chat == job["chat"]:
+                    g_jobs.append(job)
+                    break
+            else:
+                groups.append((job["chat"], job["chat_type"], [job]))
+
+        logger.info("先檢查各對話目前的排程數量（只讀取，不會建立排程訊息）")
+        created = 0
+        planned_total = 0
+        for chat, chat_type, group_jobs in groups:
+            _wait_while_paused(logger)
             ui.select_chat(chat, chat_type)
             count = ui.count_pending()
-            pending_by_chat[chat] = count
             logger.info("對話「%s」目前已有 %d 則排程", chat, count)
+            group_plan = plan_entries(
+                group_jobs,
+                ledger,
+                {chat: count},
+                now_local=now_local,
+                start_from_occ=ctx["start_from_occ"],
+                to_local=ctx["to_local"],
+                force=force,
+            )
+            if not group_plan:
+                logger.info("對話「%s」：目前沒有需要補排的項目。", chat)
+                continue
+            planned_total += len(group_plan)
+            logger.info(
+                "對話「%s」：本輪規劃建立 %d 則排程%s",
+                chat,
+                len(group_plan),
+                "（--force：忽略已記錄項目）" if force else "",
+            )
+            pending_count = count
+            for index, entry in enumerate(group_plan, 1):
+                _wait_while_paused(logger)
+                logger.info(
+                    "[%d/%d] 建立：%s @ %s（規則：%s）",
+                    index,
+                    len(group_plan),
+                    entry.chat,
+                    _format_local(entry.scheduled_at_local),
+                    entry.job_name,
+                )
+                ui.select_chat(entry.chat, entry.chat_type)
+                expected = pending_count
+                try:
+                    result = ui.create_scheduled(
+                        entry.message,
+                        entry.scheduled_at_local,
+                        expected_pending=expected,
+                    )
+                except Exception as exc:
+                    logger.error("建立失敗：%s @ %s（%s）", entry.chat, _format_local(entry.scheduled_at_local), exc)
+                    logger.exception("詳細錯誤")
+                    try:
+                        ui.save_failure_screenshot("create_error")
+                    except Exception:
+                        pass
+                    exit_code = 1
+                    break
+                after = result.get("pending_after")
+                if after is None:
+                    after = expected + 1
+                pending_count = int(after)
+                verified = bool(result.get("verified"))
+                ledger.mark_scheduled(entry, verified=verified, tz_name=cfg["timezone"])
+                created += 1
+                if verified:
+                    logger.info("已建立並核對：目前該對話排程數 %d", after)
+                else:
+                    logger.warning(
+                        "已提交但數量核對不符（目前 %d，預期 %d）；已記錄以避免重複，請稍後檢查 Telegram",
+                        after,
+                        expected + 1,
+                    )
+                time.sleep(1.2)
+            if exit_code:
+                break
 
-        plan = plan_entries(
-            cfg["jobs"],
-            ledger,
-            pending_by_chat,
-            now_local=now_local,
-            start_from_occ=ctx["start_from_occ"],
-            to_local=ctx["to_local"],
-            force=force,
-        )
-        if not plan:
+        if planned_total == 0:
             logger.info("目前沒有需要補排的項目。")
             return 0
-
-        logger.info("本輪規劃建立 %d 則排程%s", len(plan), "（--force：忽略已記錄項目）" if force else "")
-        created = 0
-        for index, entry in enumerate(plan, 1):
-            logger.info(
-                "[%d/%d] 建立：%s @ %s（規則：%s）",
-                index,
-                len(plan),
-                entry.chat,
-                _format_local(entry.scheduled_at_local),
-                entry.job_name,
-            )
-            ui.select_chat(entry.chat, entry.chat_type)
-            expected = pending_by_chat.get(entry.chat, 0)
-            try:
-                result = ui.create_scheduled(
-                    entry.message,
-                    entry.scheduled_at_local,
-                    expected_pending=expected,
-                )
-            except Exception as exc:
-                logger.error("建立失敗：%s @ %s（%s）", entry.chat, _format_local(entry.scheduled_at_local), exc)
-                logger.exception("詳細錯誤")
-                try:
-                    ui.save_failure_screenshot("create_error")
-                except Exception:
-                    pass
-                exit_code = 1
-                break
-            after = result.get("pending_after")
-            if after is None:
-                after = expected + 1
-            pending_by_chat[entry.chat] = int(after)
-            verified = bool(result.get("verified"))
-            ledger.mark_scheduled(entry, verified=verified, tz_name=cfg["timezone"])
-            created += 1
-            if verified:
-                logger.info("已建立並核對：目前該對話排程數 %d", after)
-            else:
-                logger.warning(
-                    "已提交但數量核對不符（目前 %d，預期 %d）；已記錄以避免重複，請稍後檢查 Telegram",
-                    after,
-                    expected + 1,
-                )
-            time.sleep(1.2)
-
-        logger.info("本輪結束：新增 %d 則，未完成 %d 則", created, len(plan) - created)
+        logger.info("本輪結束：新增 %d 則，未完成 %d 則", created, planned_total - created)
         return exit_code
     except Exception as exc:
         logger.error("執行失敗：%s", exc)
@@ -271,7 +369,10 @@ def cmd_watch(config_path: Path, *, force: bool = False) -> int:
                 run_cycle(cfg, force=force)
             stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             print(f"[{stamp}] 下一次檢查：{interval} 秒後", flush=True)
-            time.sleep(interval)
+            deadline = time.monotonic() + interval
+            while time.monotonic() < deadline:
+                _wait_while_paused()
+                time.sleep(0.2)
     except KeyboardInterrupt:
         print("已停止 watch。", flush=True)
         return 0
@@ -300,6 +401,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
+        if stream is None:
+            continue
         try:
             stream.reconfigure(encoding="utf-8", errors="replace")
         except Exception:
@@ -310,6 +413,8 @@ def main(argv: list[str] | None = None) -> int:
     config_path = Path(config_value) if config_value else SCRIPT_DIR / "config.json"
     if not config_path.is_absolute():
         config_path = Path.cwd() / config_path
+    if not config_value and not config_path.exists():
+        ensure_default_config(config_path, RESOURCE_DIR)
     try:
         cfg = load_config(config_path)
     except ConfigError as exc:

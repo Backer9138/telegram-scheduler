@@ -1,12 +1,16 @@
 # telegram-scheduler
 
-> ▶ **開始使用：直接開啟 `tg_sched_gui.bat` 即可啟動圖形介面程式。**（需先安裝 Python 3.10+ 與 Pillow，詳見下方說明。）
+> ▶ **建議開啟方式（原始碼版）**：在 GitHub 按「Code → Download ZIP」下載並解壓，先執行一次 `python -m pip install -r requirements.txt`，之後雙擊 **`tg_sched_gui.bat`** 啟動圖形介面（不顯示 CMD 黑窗；需要 Python 3.10+）。
+
+> 🟦 **免安裝便攜版（可選項）**：解壓 `TelegramScheduler-Portable-v1.0.0.zip` 後執行 `TelegramScheduler.exe`，**不需安裝 Python**。便攜檔是**未簽章**的 PyInstaller 打包，Windows SmartScreen 或防毒（例如 360）可能出現誤報或攔截；請先核對發行版 SHA-256，**不要關閉防毒或直接加入信任**。若被攔截，請改用原始碼版開啟方式。
 
 語言：[繁體中文](README.md) | [简体中文](README.zh-CN.md) | [English](README.en.md)
 
 一個運行於 Windows 的 Telegram Desktop 排程訊息管理工具：透過圖形介面或命令列，替任意群組／頻道／對話建立 **Telegram 原生排程訊息**，並依自訂的重複規則自動補排。
 
 ![繁體中文介面](screenshots/ui_main.png)
+
+![繁體中文深色介面](screenshots/ui_main_dark.png)
 
 > 畫面擷取自測試設定（目標群組 `TEST`），不代表任何實際使用中的私人設定。
 
@@ -47,9 +51,10 @@ Telegram Desktop 的「排程訊息」原生功能一次只能建立一則，而
 - `--force` 可忽略紀錄（可能造成重複，預設不建議使用）。
 - `dry-run` 與 GUI「預覽」只做試算，不操作 Telegram、不寫入狀態檔。
 
-### 4. 完整圖形介面（Tkinter）
+### 4. 完整圖形介面（PySide6／Qt 6）
 
-- 工作清單：新增、複製、刪除、上移／下移工作。
+- 介面以 PySide6（Qt 6）原生控制項與 QSS 主題重寫，視窗縮放、移動與捲動由 Qt 原生處理；舊版 Tkinter + ttkbootstrap 介面仍保留為 `tg_sched_gui.py` 備援。
+- 工作清單：新增、複製、刪除、上移／下移工作；按住 Ctrl 或 Shift 可多選工作後一次刪除（至少保留一個工作）；表格自動填滿可用寬度，欄寬依實際工作資料與字體大小分配，內容過長時以提示與捲動查看。
 - 工作設定：名稱、對話類型、最多保留則數、對話名稱、訊息內容、排程規則。
 - 全域設定：時區、最小提前量、自動排程間隔、狀態檔、日誌資料夾、Telegram 視窗位置與大小。
 - 操作按鈕：
@@ -57,14 +62,22 @@ Telegram Desktop 的「排程訊息」原生功能一次只能建立一則，而
   - **立即建立排程**：執行一輪實際建立（對應 CLI `run`）。
   - **開始自動排程／停止自動排程**：背景定時補排（對應 CLI `watch`），可按鈕停止。
   - **查看排程數**：唯讀檢查設定中各對話目前已有幾則待發排程。
+  - **清除歷史記錄**：確認後清空介面執行日誌、刪除 `logs/` 下的 `*.log` 並重置 `state.json`（已建立的 Telegram 排程不受影響，但工具會忘記紀錄、之後可能重複補排）。
 - 執行日誌即時顯示，背景工作進行中會鎖定編輯欄位，避免設定不一致。
+- **滑鼠移動時自動暫停**：執行「立即建立排程」或「開始自動排程」時，會先等待滑鼠停止移動 5 秒後才開始；執行中只要偵測到滑鼠移動，會在本則排程完成後立即暫停自動化（狀態列與日誌同步提示），滑鼠停止移動 5 秒後自動繼續。
 - 關閉程式時若仍有背景工作，會先要求確認。
+- **對話名稱輸入**：支援中文 IME、英文、數字、符號與空白；可用右鍵選單或快捷鍵（`Ctrl+A` 全選、`Ctrl+C/V/X`、`Ctrl+Shift+Insert`）剪下／複製／貼上；貼上內容中的換行會轉為空格，儲存時僅去除首尾空白並保留名稱內部空格。
+- **字體大小**：右上角「字體大小」可調 8–12（預設 10、步進 1），按 Enter、失焦或按上下箭頭即時生效；設定與語言／主題一同儲存在 `ui_prefs.json`，重新開啟後沿用。列表框欄寬會隨字體自動調整。
+- **流暢視窗拖動**：由 Qt 原生視窗系統處理移動與重繪，不再依賴 Tk 的 after 回呼強制重繪各子控制項，避免按鈕拖影與殘影。
+- **無黑窗啟動**：`tg_sched_gui.bat` 會透過 `tg_sched_gui.vbs` 使用 `pythonw` 啟動 Qt 版 `tg_sched_gui_qt.pyw`；也可直接雙擊 `tg_sched_gui.vbs` 或 `pythonw tg_sched_gui_qt.pyw`。子程序（`tg_sched.py`、PowerShell UIA 橋接）同樣以不顯示視窗的方式啟動；未預期錯誤與回溯寫入 `logs/gui_error.log`。
 
 ### 5. 多語言介面
 
 - 支援 **繁體中文／简体中文／English** 三種介面語言。
 - 右上角「語言」下拉選單可即時切換，不需重新啟動。
 - 語言偏好儲存在 `ui_prefs.json`，下次開啟時沿用。
+- 右上角可切換「☀ 淺色／☾ 深色」主題（Qt 版以 QSS 統一配色，預設淺色；舊版 Tkinter 版對應 bootstrap-light／bootstrap-dark），主題偏好同樣儲存在 `ui_prefs.json`，重新開啟時沿用。
+- 切換語言或主題都不會改變已填寫的設定值、訊息內容與執行日誌。
 - 切換介面語言不會改變已填寫的設定值、訊息內容，也不會改變 Telegram Desktop 本身的介面語言。
 - 介面字串集中於 `tg_i18n.py`，方便擴充其他語言。
 
@@ -85,17 +98,24 @@ Telegram Desktop 的「排程訊息」原生功能一次只能建立一則，而
 
 - Windows 10 / 11（Win32、Windows PowerShell 5.1、UI Automation）
 - 已登入的 Telegram Desktop（需保持執行）
+- 便攜版（`TelegramScheduler.exe`）：Windows x64，不需安裝 Python；原始碼版才需要以下 Python 套件
 - Python 3.10 以上（本機以 Python 3.14 測試）
 - Pillow：`python -m pip install pillow`
+- PySide6-Essentials 6.12.1 以上：`python -m pip install PySide6-Essentials`
+- tzdata（`zoneinfo` 時區資料）：`python -m pip install tzdata`
+- 舊版 Tkinter 介面（選用備援）：ttkbootstrap 2.2.9 以上，`python -m pip install ttkbootstrap`
 - 執行補排時，Windows 桌面需處於解鎖狀態。
 
 ## 四、安裝與啟動
 
+### 方式 A：原始碼版（建議，需 Python）
+
 1. 解壓縮 ZIP（或 clone 專案）到任意資料夾，例如 `C:\telegram-scheduler`。
-2. 安裝 Pillow：
+2. 一次安裝全部套件：
    ```powershell
-   python -m pip install pillow
+   python -m pip install -r requirements.txt
    ```
+   （核心為 pillow、PySide6-Essentials、tzdata；ttkbootstrap 只用於舊版 Tk 備援介面。）
 3. 若沒有 `config.json`，複製範例：
    ```powershell
    copy config.example.json config.json
@@ -103,9 +123,16 @@ Telegram Desktop 的「排程訊息」原生功能一次只能建立一則，而
    再改成自己的對話、訊息與排程規則。
 4. 啟動圖形介面：
    ```powershell
-   python tg_sched_gui.py --config config.json
+   python tg_sched_gui_qt.py --config config.json
    ```
-   或雙擊 `tg_sched_gui.bat`。
+   **建議直接雙擊 `tg_sched_gui.bat`**（不顯示 CMD 黑窗）；也可直接執行 `tg_sched_gui.vbs` 或 `pythonw tg_sched_gui_qt.pyw --config config.json`。舊版 Tkinter 介面仍可用 `python tg_sched_gui.py --config config.json`（需安裝 ttkbootstrap）。
+
+### 方式 B：便攜版（免安裝 Python；未簽章，可能被防毒誤報）
+
+1. 下載 GitHub Release 的 `TelegramScheduler-Portable-v1.0.0.zip`，核對 SHA-256 後解壓到任意可寫資料夾（不要只複製單一 exe，`_internal` 與 `cli/` 必須一起保留）。
+2. 雙擊 `TelegramScheduler.exe`；不會出現 CMD 黑窗。首次啟動若沒有 `config.json`，程式會自動由 `config.example.json` 建立，並複製範例 `messages/`；接著在介面把「對話名稱」改成你的 Telegram 顯示名稱並「儲存設定」。
+3. 若 Windows SmartScreen 或防毒（例如 360）顯示攔截或誤報：**不要關閉防毒或直接添加信任**；先比對檔案雜湊與發行版的 SHA-256，確認來源後才自行決定；若無法確認，請改用「方式 A：原始碼版」的 `tg_sched_gui.bat`。
+4. `state.json`、`ui_prefs.json`、`logs/` 與失敗截圖都會寫在 exe 同層資料夾；升級便攜版時可保留它們。命令列版在 `cli\TelegramSchedulerCLI.exe`。
 
 ## 五、快速開始（GUI）
 
@@ -193,20 +220,28 @@ python tg_sched.py status --config config.json    # 顯示設定與 ledger 中�
 | 檔案／資料夾 | 用途 |
 | --- | --- |
 | `tg_sched.py` | CLI 進入點 |
-| `tg_sched_gui.py` | 圖形介面（Tkinter） |
-| `tg_sched_gui.bat` | 啟動 GUI 的批次檔 |
+| `tg_sched_gui_qt.py` | 圖形介面（PySide6／Qt 6 + QSS） |
+| `tg_sched_gui_qt.pyw` | 無主控台視窗的 Qt GUI 入口（預設啟動目標） |
+| `tg_sched_gui.py` | 舊版圖形介面（Tkinter + ttkbootstrap，備援） |
+| `tg_sched_gui.pyw` | 舊版 Tk GUI 的無主控台入口 |
+| `tg_sched_gui.bat` | 啟動 GUI 的批次檔（改用隱藏視窗的 VBS／pythonw 啟動 Qt 版） |
+| `tg_sched_gui.vbs` | VBScript 隱藏視窗啟動器（不顯示 CMD 黑窗） |
 | `tg_sched.bat` | CLI 批次檔 |
 | `tg_i18n.py` | 多語言翻譯與語言偏好讀寫 |
+| `tg_theme.py` | 淺色／深色主題偏好讀寫（QSS／舊版 ttkbootstrap 對應） |
+| `tg_paths.py` | 原始碼版與 PyInstaller 凍結版的資料／資源路徑整合 |
+| `packaging/build_portable.ps1` | 重新建置免安裝便攜 ZIP 的 PyInstaller 建置腳本 |
+| `requirements.txt` | Python 套件需求（Pillow、ttkbootstrap、PySide6-Essentials、tzdata） |
 | `tg_schedule_core.py` | 設定驗證、排程展開、去重 ledger、規劃邏輯 |
 | `tg_ui.py` | Telegram Desktop 自動化（找視窗、切對話、數排程、建立排程） |
 | `tg_uia.ps1` | UI Automation 橋接程式（PowerShell） |
 | `config.example.json` | 設定範例 |
 | `config.test.json` | 測試用設定（群組 `TEST`） |
 | `messages/` | 訊息文字檔範例（UTF-8） |
-| `screenshots/` | 三種語言的介面截圖 |
-| `tests/` | `unittest` 測試（核心、GUI 輔助、選單定位、多語言） |
+| `screenshots/` | 三種語言、淺色與深色介面截圖 |
+| `tests/` | `unittest` 測試（核心、Tk/Qt GUI、選單定位、多語言、主題、輸入／字體／無黑窗／版面） |
 | `state.json` | 排程紀錄（程式自動維護，不建議手動修改） |
-| `ui_prefs.json` | GUI 語言偏好（可不存在，預設繁體中文） |
+| `ui_prefs.json` | GUI 語言與主題偏好（可不存在，預設繁體中文、淺色） |
 | `logs/` | 日誌與失敗截圖 |
 
 ## 十、運作原理與安全設計
@@ -231,14 +266,22 @@ python tg_sched.py status --config config.json    # 顯示設定與 ledger 中�
 python -m unittest discover -s tests -v
 ```
 
-目前測試共 **46 項全部通過**，涵蓋：
+目前測試共 **99 項全部通過**，涵蓋：
 
 - 核心設定驗證、排程展開、名額規劃、ledger 去重
 - GUI 輔助手動輸入解析
 - Telegram 送出選單項目定位（一般對話／儲存的訊息）
 - 多語言字串、格式化、語言偏好儲存、介面切換後設定保持
+- 淺色／深色主題配色、主題偏好保存、切換主題後內容與語言保持、重新開啟還原
+- ttkbootstrap 的 bootstrap-light／bootstrap-dark 主題套用與即時切換
+- 對話名稱正規化與中文／空白貼上、輸入後儲存與重啟保留、字體大小偏好驗證與即時生效、無黑窗啟動參數、捲軸重繪合併
+- 視窗移動後重繪計數增加，且左側「工作清單」面板的螢幕座標與主視窗同步位移
+- 工作清單欄寬依實際較長名稱、對話與多時段排程量測，不截斷文字並提供水平捲軸
+- 清除歷史記錄（UI 日誌、`*.log`、`state.json` 重置）與滑鼠移動時自動暫停／停止移動 5 秒後續行
+- **PySide6／Qt GUI**：離屏啟動、三語／深淺色／字體大小即時切換與偏好持久化、群組名稱與訊息編輯儲存後重載、三種排程規則轉換、工作清單新增／複製／刪除／移動、表格欄寬填滿視窗、Qt 啟動器與相依套件檢查
+- **防火牆與打包**：可攜版排除 Qt TUIO 觸控插件與 QtNetwork 依賴、`firewall_block.ps1` 只建立針對性的入站封鎖規則（不關閉防火牆、不改全域通知設定）
 
-另外已在 Telegram 群組 `TEST` 實測 GUI 端到端流程：查看排程數 → 預覽 → 立即建立一則測試排程 → 核對已排程清單內容與時間 → 刪除測試排程 → 再次查看排程數回到 0；並測試自動排程啟動／停止與設定檔編輯儲存。
+另外已在 Telegram 群組 `TEST` 以共用核心後端實測端到端流程：查看排程數 → 預覽 → 立即建立一則測試排程 → 核對已排程清單內容與時間 → 刪除測試排程 → 再次查看排程數回到 0；並測試自動排程啟動／停止與設定檔編輯儲存。PySide6 新版 GUI 以離屏單元測試覆蓋上述編輯、儲存、偏好與版面行為。
 
 ## 十二、已知限制與注意事項
 
@@ -250,6 +293,18 @@ python -m unittest discover -s tests -v
 - **視窗座標基準**：日曆與對話框以 1500x1000 為基準；其他尺寸為近似調整，建議採預設值。
 - **Telegram UI 語言**：送出選單以 UI Automation 讀取「排程訊息」「設定提醒」及英文 Schedule／Remind 等關鍵字；若使用其他語言，請在 `tg_ui.py` 的關鍵字清單擴充。
 - **日期與時區**：所有時間以設定檔的 `timezone` 換算；請確認系統與設定時區一致。
+- **多工作執行順序與跳過提示**：多個工作會依對話逐一處理（先檢查該對話排程數，再建立其排程）。沒有未來時段（例如一次性時間已過）、已達上限或所有未來時段都已記錄的工作，會在執行日誌列出原因後跳過；請調整該工作的排程時間或上限後再執行。
+
+## 十三、防火牆與 SmartScreen 提示（FAQ）
+
+- 本程式不使用 Telegram API、HTTP 或任何網路連線，只以 Windows UI Automation 操作已登入的 Telegram Desktop，因此不需要放行防火牆，也不會開啟任何連接埠。
+- 若啟動時出現 **Windows Defender 防火牆**提示（「Windows 安全性警訊」）：可直接按「取消」，功能不受影響。若要避免再次出現，請在解壓縮後的程式資料夾（便攜版）或以系統管理員身分在原始碼目錄執行：
+  ```powershell
+  powershell -NoProfile -ExecutionPolicy Bypass -File .\firewall_block.ps1
+  ```
+  原始碼目錄請改用 `.\packaging\firewall_block.ps1`。
+  此腳本只為 `TelegramScheduler.exe` 與 `TelegramSchedulerCLI.exe` 新增明確的「入站封鎖」規則，不會關閉防火牆，也不會更改全域通知設定。可加 `-WhatIf` 預覽；便攜版搬移資料夾後，用 `-DistDir` 指向新資料夾重新執行；要移除規則時用 `-Remove`。
+- 若是 **「Windows 已保護您的電腦」**的 SmartScreen 提示：這不是防火牆，而是未簽章／新發佈檔案的下載信譽警告。可在檔案內容勾選「解除封鎖」，或使用程式碼簽章發佈；不建議關閉 SmartScreen 或 Windows Defender。
 
 ---
 
